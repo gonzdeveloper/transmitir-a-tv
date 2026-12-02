@@ -1,0 +1,499 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pantalla TV — panel</title>
+<style>
+  :root {
+    --bg: #0d0f12;
+    --card: #16191e;
+    --line: #262b33;
+    --text: #e6e8eb;
+    --muted: #9aa3ad;
+    --accent: #8ab4f8;
+    --green: #7ee2a8;
+    --red: #f2b8b5;
+    --amber: #f5d08a;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Segoe UI", Roboto, system-ui, sans-serif;
+    line-height: 1.45;
+  }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 28px 20px 60px; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; }
+  h1 { font-size: 22px; margin: 0; font-weight: 650; letter-spacing: .01em; }
+  h1 span { color: var(--muted); font-weight: 400; font-size: 14px; margin-left: 8px; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 8px;
+    font-size: 13px; padding: 5px 12px; border-radius: 999px;
+    border: 1px solid var(--line); background: #11141a; color: var(--muted);
+  }
+  .pill .dot { width: 8px; height: 8px; border-radius: 50%; background: #555; }
+  .pill.on { color: var(--green); border-color: #1f4d35; }
+  .pill.on .dot { background: var(--green); box-shadow: 0 0 8px var(--green); }
+  .pill.busy { color: var(--amber); border-color: #574520; }
+  .pill.busy .dot { background: var(--amber); }
+  .pill.err { color: var(--red); border-color: #5a2b2b; }
+  .pill.err .dot { background: var(--red); }
+
+  .grid { display: grid; grid-template-columns: 1.15fr .85fr; gap: 16px; }
+  @media (max-width: 800px) { .grid { grid-template-columns: 1fr; } }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 18px;
+    margin-bottom: 16px;
+  }
+  .card h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 0 0 12px; font-weight: 600; }
+  .urlrow {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px;
+    background: #101318; margin-bottom: 8px;
+  }
+  .urlrow .label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+  .urlrow a { color: var(--accent); text-decoration: none; font-family: Consolas, monospace; font-size: 17px; word-break: break-all; }
+  .urlrow a:hover { text-decoration: underline; }
+  .urlrow .secure { font-size: 12px; color: var(--muted); margin-top: 5px; }
+  .urlrow .secure a { font-size: 13px; }
+  .muted { color: var(--muted); font-size: 13px; }
+  .small { font-size: 12px; }
+
+  button {
+    font: inherit; color: var(--text); background: #1e232b; border: 1px solid #303741;
+    border-radius: 9px; padding: 9px 16px; cursor: pointer; font-size: 14px;
+    transition: background .15s, border-color .15s;
+  }
+  button:hover:not(:disabled) { background: #262d37; border-color: #3d4652; }
+  button:disabled { opacity: .45; cursor: default; }
+  button.primary { background: #1a5c3a; border-color: #267a4f; color: #eafff2; font-weight: 600; }
+  button.primary:hover:not(:disabled) { background: #1f6d45; }
+  button.danger { background: #4a2020; border-color: #6a2c2c; color: #ffe9e8; }
+  button.danger:hover:not(:disabled) { background: #5a2727; }
+  button.ghost { padding: 5px 10px; font-size: 12px; }
+  .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+
+  .field { margin-bottom: 12px; }
+  .field label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; letter-spacing: .02em; }
+  select, input[type="number"] {
+    width: 100%; font: inherit; font-size: 14px; color: var(--text);
+    background: #101318; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px;
+  }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .stat { background: #101318; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+  .stat .k { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+  .stat .v { font-size: 17px; margin-top: 2px; font-variant-numeric: tabular-nums; }
+
+  pre#log {
+    margin: 0; padding: 12px; background: #0a0c0f; border: 1px solid var(--line);
+    border-radius: 10px; font-family: Consolas, monospace; font-size: 12px;
+    line-height: 1.5; color: #b9c2cc; max-height: 220px; overflow: auto; white-space: pre-wrap;
+  }
+  .banner { display: none; padding: 12px 14px; border-radius: 10px; margin-bottom: 16px; font-size: 14px; }
+  .banner.error { display: block; background: #2a1414; border: 1px solid #5a2b2b; color: #ffd7d5; }
+  .banner.info { display: block; background: #12212e; border: 1px solid #24465f; color: #cfe6ff; }
+  .steps { margin: 10px 0 0; padding-left: 20px; color: var(--muted); font-size: 13px; }
+  .steps li { margin-bottom: 4px; }
+  code { font-family: Consolas, monospace; background: #0a0c0f; border: 1px solid var(--line); border-radius: 4px; padding: 1px 5px; font-size: .92em; }
+  .foot { color: #6c757f; font-size: 12px; text-align: center; margin-top: 22px; }
+  .foot a { color: #7f8b98; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Pantalla TV <span>PC → TV por WiFi</span></h1>
+    <div id="pill" class="pill"><span class="dot"></span><span id="pillText">Conectando</span></div>
+  </header>
+
+  <div id="banner" class="banner"></div>
+
+  <div class="grid">
+    <div>
+      <section class="card">
+        <h2>Abrir en la tele</h2>
+        <div id="urls"></div>
+        <div class="actions">
+          <button class="primary" id="btnStart">Iniciar transmisión</button>
+          <button id="btnStop" disabled>Detener</button>
+          <button id="btnApply" disabled>Aplicar ajustes</button>
+        </div>
+        <ol class="steps">
+          <li>Encendé la tele y abrí su navegador.</li>
+          <li>Escribí la URL de arriba (misma red WiFi).</li>
+          <li>Volvé acá y pulsá <strong>Iniciar transmisión</strong>.</li>
+        </ol>
+      </section>
+
+      <section class="card">
+        <h2>Estado</h2>
+        <div class="stats">
+          <div class="stat"><div class="k">Activo hace</div><div class="v" id="statUptime">—</div></div>
+          <div class="stat"><div class="k">Tiempo real</div><div class="v" id="statRate">—</div></div>
+          <div class="stat"><div class="k">Última señal de la tele</div><div class="v" id="statViewer">—</div></div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>Registro</h2>
+        <pre id="log">—</pre>
+      </section>
+    </div>
+
+    <div>
+      <section class="card">
+        <h2>Ajustes de captura</h2>
+        <div class="row2">
+          <div class="field">
+            <label for="selHeight">Resolución</label>
+            <select id="selHeight">
+              <option value="720">720p</option>
+              <option value="1080" selected>1080p</option>
+              <option value="1440">1440p</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="selFps">Cuadros por segundo</label>
+            <select id="selFps">
+              <option value="15">15 fps</option>
+              <option value="30" selected>30 fps</option>
+              <option value="60">60 fps</option>
+            </select>
+          </div>
+        </div>
+        <div class="field">
+          <label for="selBitrate">Calidad / bitrate</label>
+          <select id="selBitrate">
+            <option value="2500">3 Mbps — WiFi justo</option>
+            <option value="5000" selected>5 Mbps — equilibrado</option>
+            <option value="8000">8 Mbps — nítido</option>
+            <option value="12000">12 Mbps — máxima nitidez</option>
+            <option value="18000">18 Mbps — red cableada</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="selTransport">Modo de envío</label>
+          <select id="selTransport">
+            <option value="hls">HLS (compatible, 1-2 s)</option>
+            <option value="mse">MSE (baja latencia, ~0,4 s)</option>
+          </select>
+          <div class="muted small" style="margin-top:6px">MSE necesita navegador con MediaSource (TV de 2018 en adelante). Sin eso, volver a HLS. Con audio, MSE también funciona (más CPU).</div>
+        </div>
+        <div class="field">
+          <label for="selLatency">Latencia (solo HLS)</label>
+          <select id="selLatency">
+            <option value="1" selected>Baja (segmentos de 0,5 s)</option>
+            <option value="0">Normal (segmentos de 1 s)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="selAudio">Audio (opcional)</label>
+          <select id="selAudio">
+            <option value="">Sin audio</option>
+          </select>
+          <button type="button" id="btnDevices" class="ghost" style="margin-top:8px">Actualizar dispositivos</button>
+          <div class="muted small" style="margin-top:6px">Requiere un dispositivo de loopback: "Stereo Mix" del driver de audio o VB-Cable. El micrófono captura sonido ambiente, no el audio de la PC.</div>
+        </div>
+        <div class="row2">
+          <div class="field">
+            <label for="inpAutoStop">Detener sin espectadores (min)</label>
+            <input id="inpAutoStop" type="number" min="0" max="720" step="1" value="10">
+          </div>
+          <div class="field">
+            <label for="chkMouse">Mostrar cursor</label>
+            <select id="chkMouse">
+              <option value="1" selected>Sí</option>
+              <option value="0">No</option>
+            </select>
+          </div>
+        </div>
+        <div class="muted small">Cambiar valores con la transmisión activa requiere pulsar <strong>Aplicar ajustes</strong>.</div>
+      </section>
+
+      <section class="card">
+        <h2>Atajos</h2>
+        <div class="actions" style="margin-top:0">
+          <a href="/" target="_blank" rel="noopener"><button type="button">Abrir visor en esta PC</button></a>
+          <a href="/diagnostico" target="_blank" rel="noopener"><button type="button">Diagnóstico del navegador</button></a>
+        </div>
+        <p class="muted small" style="margin-top:12px">El visor es la página que abre la tele. El diagnóstico sirve para revisar si el navegador del TV soporta el stream.</p>
+      </section>
+    </div>
+  </div>
+
+  <div class="foot">Servidor local · <span id="ffmpegInfo">ffmpeg</span> · <a href="/api/status" target="_blank" rel="noopener">API</a></div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  var el = function (id) { return document.getElementById(id); };
+  var pill = el('pill');
+  var pillText = el('pillText');
+  var banner = el('banner');
+  var urlsBox = el('urls');
+  var btnStart = el('btnStart');
+  var btnStop = el('btnStop');
+  var btnApply = el('btnApply');
+  var logBox = el('log');
+  var lastStatus = null;
+  var busy = false;
+
+  function setPill(kind, text) {
+    pill.className = 'pill ' + kind;
+    pillText.textContent = text;
+  }
+
+  function fmtDuration(seconds) {
+    if (!seconds || seconds < 0) return '—';
+    var h = Math.floor(seconds / 3600);
+    var m = Math.floor((seconds % 3600) / 60);
+    var s = Math.floor(seconds % 60);
+    if (h) return h + ' h ' + m + ' min';
+    if (m) return m + ' min ' + s + ' s';
+    return s + ' s';
+  }
+
+  function renderUrls(urls) {
+    urlsBox.textContent = '';
+    if (!urls || !urls.length) {
+      var p = document.createElement('p');
+      p.className = 'muted';
+      p.textContent = 'No se detectaron direcciones de red. Revisá la conexión WiFi.';
+      urlsBox.appendChild(p);
+      return;
+    }
+    urls.forEach(function (item, index) {
+      var row = document.createElement('div');
+      row.className = 'urlrow';
+
+      var left = document.createElement('div');
+      var label = document.createElement('div');
+      label.className = 'label';
+      label.textContent = item.iface + (index === 0 ? ' · misma red WiFi' : '');
+      var link = document.createElement('a');
+      link.href = item.url;
+      link.target = '_blank';
+      link.rel = 'noopener';
+      link.textContent = item.url;
+      left.appendChild(label);
+      left.appendChild(link);
+
+      if (item.secureUrl) {
+        var secure = document.createElement('div');
+        secure.className = 'secure';
+        var secureLink = document.createElement('a');
+        secureLink.href = item.secureUrl;
+        secureLink.target = '_blank';
+        secureLink.rel = 'noopener';
+        secureLink.textContent = item.secureUrl;
+        secure.innerHTML = 'Si el TV exige https: ';
+        secure.appendChild(secureLink);
+        left.appendChild(secure);
+      }
+
+      var copy = document.createElement('button');
+      copy.className = 'ghost';
+      copy.textContent = 'Copiar';
+      copy.addEventListener('click', function () {
+        var text = item.url;
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(function () {
+            copy.textContent = 'Copiado';
+            setTimeout(function () { copy.textContent = 'Copiar'; }, 1400);
+          });
+        } else {
+          var input = document.createElement('textarea');
+          input.value = text;
+          document.body.appendChild(input);
+          input.select();
+          try { document.execCommand('copy'); } catch (e) { /* noop */ }
+          document.body.removeChild(input);
+          copy.textContent = 'Copiado';
+          setTimeout(function () { copy.textContent = 'Copiar'; }, 1400);
+        }
+      });
+
+      row.appendChild(left);
+      row.appendChild(copy);
+      urlsBox.appendChild(row);
+    });
+  }
+
+  function renderBanner(status) {
+    if (status && status.error) {
+      banner.className = 'banner error';
+      banner.textContent = status.error;
+    } else if (status && status.config && status.config.audioDevice) {
+      banner.className = 'banner info';
+      banner.textContent = 'Audio activado: ' + status.config.audioDevice;
+    } else {
+      banner.className = 'banner';
+      banner.textContent = '';
+    }
+  }
+
+  function applyStatus(status) {
+    lastStatus = status;
+    var running = Boolean(status.running);
+    var starting = Boolean(status.starting);
+
+    if (starting) setPill('busy', 'Iniciando…');
+    else if (status.error && !running) setPill('err', 'Error');
+    else if (running) setPill('on', 'Transmitiendo');
+    else setPill('', 'Detenido');
+
+    el('statUptime').textContent = fmtDuration(status.uptimeSec);
+    el('statRate').textContent = status.rate === null || status.rate === undefined
+      ? '—'
+      : status.rate.toFixed(2).replace('.', ',') + '×';
+    el('statViewer').textContent = status.viewerConnectedSecAgo === null
+      ? 'sin pedidos'
+      : 'hace ' + fmtDuration(status.viewerConnectedSecAgo);
+
+    btnStart.disabled = busy || running || starting;
+    btnStop.disabled = busy || !running;
+    btnApply.disabled = busy || !running;
+
+    if (status.urls && status.urls.length) renderUrls(status.urls);
+    renderBanner(status);
+    if (status.ffmpeg && status.ffmpeg.version) el('ffmpegInfo').textContent = status.ffmpeg.version;
+  }
+
+  function currentConfig() {
+    return {
+      height: Number(el('selHeight').value),
+      fps: Number(el('selFps').value),
+      bitrateKbps: Number(el('selBitrate').value),
+      audioDevice: el('selAudio').value,
+      lowLatency: el('selLatency').value === '1',
+      transport: el('selTransport').value,
+      autoStopMinutes: Number(el('inpAutoStop').value || 0),
+      drawMouse: el('chkMouse').value === '1'
+    };
+  }
+
+  function ensureOption(select, value, label) {
+    var text = String(value);
+    var exists = Array.prototype.some.call(select.options, function (option) {
+      return option.value === text;
+    });
+    if (!exists) {
+      var option = document.createElement('option');
+      option.value = text;
+      option.textContent = label || text;
+      select.appendChild(option);
+    }
+  }
+
+  function syncForm(config) {
+    if (!config) return;
+    ensureOption(el('selHeight'), config.height, config.height + 'p');
+    ensureOption(el('selFps'), config.fps, config.fps + ' fps');
+    ensureOption(el('selBitrate'), config.bitrateKbps, (config.bitrateKbps / 1000) + ' Mbps');
+    el('selHeight').value = String(config.height);
+    el('selFps').value = String(config.fps);
+    el('selBitrate').value = String(config.bitrateKbps);
+    el('inpAutoStop').value = String(config.autoStopMinutes);
+    el('chkMouse').value = config.drawMouse === false ? '0' : '1';
+    el('selLatency').value = config.lowLatency === false ? '0' : '1';
+    el('selTransport').value = config.transport === 'mse' ? 'mse' : 'hls';
+    if (config.audioDevice) {
+      ensureOption(el('selAudio'), config.audioDevice, 'Audio: ' + config.audioDevice);
+      el('selAudio').value = config.audioDevice;
+    }
+  }
+
+  function post(url, body) {
+    var options = { method: 'POST', headers: { 'Content-Type': 'application/json' } };
+    if (body) options.body = JSON.stringify(body);
+    return fetch(url, options).then(function (response) {
+      return response.json().then(function (data) {
+        if (!response.ok) throw new Error(data.error || 'Error del servidor');
+        return data;
+      });
+    });
+  }
+
+  function run(action, body) {
+    if (busy) return;
+    busy = true;
+    btnStart.disabled = true;
+    btnStop.disabled = true;
+    btnApply.disabled = true;
+
+    post(action, body)
+      .then(function (status) { applyStatus(status); })
+      .catch(function (error) {
+        banner.className = 'banner error';
+        banner.textContent = error.message;
+      })
+      .then(function () {
+        busy = false;
+        refreshStatus();
+      });
+  }
+
+  function refreshStatus() {
+    fetch('/api/status', { cache: 'no-store' })
+      .then(function (response) { return response.json(); })
+      .then(applyStatus)
+      .catch(function () { setPill('err', 'Sin conexión con el servidor'); });
+  }
+
+  function refreshLog() {
+    fetch('/api/log', { cache: 'no-store' })
+      .then(function (response) { return response.json(); })
+      .then(function (data) {
+        var atBottom = logBox.scrollTop + logBox.clientHeight >= logBox.scrollHeight - 30;
+        logBox.textContent = data.lines.join('\n') || '—';
+        if (atBottom) logBox.scrollTop = logBox.scrollHeight;
+      })
+      .catch(function () { /* noop */ });
+  }
+
+  function loadDevices() {
+    fetch('/api/devices', { cache: 'no-store' })
+      .then(function (response) { return response.json(); })
+      .then(function (data) {
+        var select = el('selAudio');
+        while (select.options.length > 1) select.remove(1);
+        (data.devices || []).forEach(function (name) {
+          var option = document.createElement('option');
+          option.value = name;
+          option.textContent = 'Entrada: ' + name;
+          select.appendChild(option);
+        });
+        if (lastStatus) syncForm(lastStatus.config);
+      })
+      .catch(function () { /* noop */ });
+  }
+
+  btnStart.addEventListener('click', function () { run('/api/start', currentConfig()); });
+  btnStop.addEventListener('click', function () { run('/api/stop'); });
+  btnApply.addEventListener('click', function () { run('/api/start', currentConfig()); });
+  el('btnDevices').addEventListener('click', loadDevices);
+
+  [el('selHeight'), el('selFps'), el('selBitrate'), el('selTransport'), el('selLatency'), el('selAudio'), el('inpAutoStop'), el('chkMouse')].forEach(function (control) {
+    control.addEventListener('change', function () {
+      btnApply.disabled = !(lastStatus && lastStatus.running) || busy;
+    });
+  });
+
+  refreshStatus();
+  refreshLog();
+  loadDevices();
+  setInterval(refreshStatus, 2000);
+  setInterval(refreshLog, 4000);
+})();
+</script>
+</body>
+</html>

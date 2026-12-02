@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Diagnóstico — Pantalla TV</title>
+<style>
+  body {
+    margin: 0; padding: 24px 18px 60px;
+    background: #0d0f12; color: #e6e8eb;
+    font-family: "Segoe UI", Roboto, system-ui, sans-serif;
+    line-height: 1.5;
+  }
+  .wrap { max-width: 760px; margin: 0 auto; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  p.sub { color: #9aa3ad; font-size: 13px; margin: 0 0 18px; }
+  table { width: 100%; border-collapse: collapse; background: #16191e; border: 1px solid #262b33; border-radius: 12px; overflow: hidden; }
+  td { padding: 9px 12px; border-bottom: 1px solid #262b33; font-size: 14px; vertical-align: top; }
+  tr:last-child td { border-bottom: none; }
+  td.k { color: #9aa3ad; width: 46%; }
+  .ok { color: #7ee2a8; }
+  .bad { color: #f2b8b5; }
+  .warn { color: #f5d08a; }
+  pre { background: #0a0c0f; border: 1px solid #262b33; border-radius: 10px; padding: 12px; font-size: 12px; overflow: auto; color: #b9c2cc; }
+  a { color: #8ab4f8; }
+  .box { margin-top: 18px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Diagnóstico del navegador</h1>
+  <p class="sub">Abrí esta página en el navegador de la tele para saber por qué no reproduce el stream.</p>
+
+  <table id="tbl"><tbody></tbody></table>
+
+  <div class="box">
+    <p class="sub">Prueba directa del stream (necesita que la transmisión esté activa):</p>
+    <video id="test" controls muted playsinline style="width:100%;background:#000;border-radius:10px;min-height:200px"></video>
+  </div>
+
+  <div class="box">
+    <p class="sub">Datos crudos:</p>
+    <pre id="raw">{}</pre>
+  </div>
+
+  <p class="sub" style="margin-top:18px"><a href="/">Volver al visor</a> · <a href="/panel">Panel de la PC</a></p>
+</div>
+
+<script src="/vendor/hls.min.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  var video = document.createElement('video');
+  var info = {
+    userAgent: navigator.userAgent,
+    plataforma: navigator.platform,
+    pantalla: window.screen ? (screen.width + '×' + screen.height) : '?',
+    hlsJs: Boolean(window.Hls),
+    mse: Boolean(window.MediaSource || window.WebKitMediaSource),
+    hlsNativo: Boolean(video.canPlayType('application/vnd.apple.mpegurl')),
+    mp4H264: video.canPlayType('video/mp4; codecs="avc1.4d401f"'),
+    mp4H264Alto: video.canPlayType('video/mp4; codecs="avc1.640028"'),
+    mseH264: null
+  };
+
+  try {
+    if (window.MediaSource && window.MediaSource.isTypeSupported) {
+      info.mseH264 = window.MediaSource.isTypeSupported('video/mp4; codecs="avc1.4d401f"');
+    }
+  } catch (e) {
+    info.mseH264 = false;
+  }
+
+  var rows = [
+    ['Navegador', info.userAgent],
+    ['Pantalla', info.pantalla],
+    ['hls.js disponible', info.hlsJs ? 'sí' : 'no'],
+    ['MediaSource Extensions', info.mse ? 'sí' : 'no'],
+    ['HLS nativo (Apple/Tizen/webOS)', info.hlsNativo ? 'sí' : 'no'],
+    ['H.264 main en MP4', info.mp4H264 || 'no'],
+    ['H.264 high en MP4', info.mp4H264Alto || 'no'],
+    ['MSE + H.264', info.mseH264 === null ? 'no verificable' : (info.mseH264 ? 'sí' : 'no')]
+  ];
+
+  var tbody = document.querySelector('#tbl tbody');
+  rows.forEach(function (pair) {
+    var tr = document.createElement('tr');
+    var k = document.createElement('td');
+    k.className = 'k';
+    k.textContent = pair[0];
+    var v = document.createElement('td');
+    v.textContent = pair[1];
+    if (pair[1] === 'sí') v.className = 'ok';
+    if (pair[1] === 'no') v.className = 'bad';
+    if (pair[1] === 'no verificable') v.className = 'warn';
+    tr.appendChild(k);
+    tr.appendChild(v);
+    tbody.appendChild(tr);
+  });
+
+  var verdict = 'no';
+  if (info.hlsJs && info.mse && info.mseH264) verdict = 'sí — vía hls.js (MSE)';
+  else if (info.hlsNativo) verdict = 'sí — vía HLS nativo';
+  else if (info.hlsJs && info.mse) verdict = 'quizá — MSE sin H.264 confirmado';
+
+  var tr = document.createElement('tr');
+  var k = document.createElement('td');
+  k.className = 'k';
+  k.textContent = 'Puede ver el stream';
+  var v = document.createElement('td');
+  v.textContent = verdict;
+  v.className = verdict.indexOf('sí') === 0 ? 'ok' : 'bad';
+  tr.appendChild(k);
+  tr.appendChild(v);
+  tbody.appendChild(tr);
+
+  document.getElementById('raw').textContent = JSON.stringify(info, null, 2);
+
+  var test = document.getElementById('test');
+  if (window.Hls && window.Hls.isSupported()) {
+    var hls = new window.Hls({ liveSyncDurationCount: 2, maxBufferLength: 4 });
+    hls.loadSource('/hls/index.m3u8');
+    hls.attachMedia(test);
+  } else if (test.canPlayType('application/vnd.apple.mpegurl')) {
+    test.src = '/hls/index.m3u8';
+  }
+})();
+</script>
+</body>
+</html>

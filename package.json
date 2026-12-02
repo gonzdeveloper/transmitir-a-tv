@@ -1,0 +1,13 @@
+{
+  "name": "transmitir-a-tv",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Comparte la pantalla de la PC a un TV de la misma red WiFi por HTTP/HLS/MSE",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

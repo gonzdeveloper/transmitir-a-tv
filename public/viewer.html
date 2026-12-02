@@ -1,0 +1,525 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pantalla de la PC</title>
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    background: #000;
+    overflow: hidden;
+    cursor: none;
+    font-family: "Segoe UI", Roboto, Arial, sans-serif;
+  }
+  body.show-cursor { cursor: default; }
+  #v {
+    position: absolute;
+    top: 0; left: 0;
+    width: 100%;
+    height: 100%;
+    background: #000;
+    object-fit: contain;
+  }
+  .overlay {
+    position: absolute;
+    top: 0; left: 0; right: 0; bottom: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 5vw;
+    text-align: center;
+    color: #e8e8e8;
+    background: #000;
+    transition: opacity .35s ease;
+  }
+  .overlay.hidden { opacity: 0; pointer-events: none; }
+  .title {
+    font-size: 3.2vw;
+    font-weight: 600;
+    margin-bottom: 2.4vh;
+    letter-spacing: .02em;
+  }
+  .overlay p {
+    font-size: 1.45vw;
+    color: #9aa0a6;
+    margin: 0 0 1.4vh 0;
+    max-width: 48em;
+    line-height: 1.5;
+  }
+  .overlay p.url {
+    font-family: Consolas, "Courier New", monospace;
+    font-size: 1.7vw;
+    color: #8ab4f8;
+    background: #0b0b0b;
+    border: 1px solid #232323;
+    border-radius: 10px;
+    padding: .55em 1em;
+    margin: 1.6vh 0;
+    letter-spacing: .01em;
+  }
+  .dot {
+    display: inline-block;
+    width: .5em;
+    height: .5em;
+    border-radius: 50%;
+    background: #f2b8b5;
+    margin-right: .6em;
+    vertical-align: middle;
+    animation: pulse 1.6s ease-in-out infinite;
+  }
+  @keyframes pulse { 0%, 100% { opacity: .3 } 50% { opacity: 1 } }
+  #hint .title { font-size: 2.6vw; }
+  #bar {
+    position: absolute;
+    left: 0; right: 0; bottom: 0;
+    padding: 1.4vh 2vw;
+    font-size: 1vw;
+    color: #8a8f98;
+    background: rgba(0, 0, 0, .75);
+    display: flex;
+    justify-content: space-between;
+    opacity: 0;
+    transition: opacity .3s;
+  }
+  #bar.visible { opacity: 1; }
+  #err {
+    position: absolute;
+    left: 3vw; right: 3vw; top: 2vh;
+    font-size: 1.2vw;
+    color: #f2b8b5;
+    text-align: center;
+    opacity: 0;
+    transition: opacity .3s;
+    text-shadow: 0 1px 4px #000;
+    z-index: 20;
+  }
+  #err.visible { opacity: 1; }
+</style>
+</head>
+<body>
+<video id="v" playsinline muted autoplay></video>
+
+<div id="wait" class="overlay">
+  <div class="title" id="waitTitle"><span class="dot"></span>Esperando la transmisión</div>
+  <p id="waitText">Iniciá la captura desde el panel de la PC.</p>
+  <p class="url" id="panelUrl"></p>
+  <p id="waitFoot">Esta pantalla se conecta sola cuando arranca el envío.</p>
+</div>
+
+<div id="hint" class="overlay hidden">
+  <div class="title">Pulsa OK para pantalla completa</div>
+  <p>Si la imagen no arranca, tocá la pantalla o pulsá OK en el control.</p>
+</div>
+
+<div id="err"></div>
+<div id="bar">
+  <span>Pantalla de la PC</span>
+  <span id="barRight"></span>
+</div>
+
+<script src="/vendor/hls.min.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  var video = document.getElementById('v');
+  var wait = document.getElementById('wait');
+  var waitTitle = document.getElementById('waitTitle');
+  var waitText = document.getElementById('waitText');
+  var waitFoot = document.getElementById('waitFoot');
+  var hint = document.getElementById('hint');
+  var errBox = document.getElementById('err');
+  var bar = document.getElementById('bar');
+  var barRight = document.getElementById('barRight');
+  var panelUrl = document.getElementById('panelUrl');
+
+  var hls = null;
+  var mseState = null;
+  var playerMode = null;
+  var wantsAudio = false;
+  var attachedFor = null;
+  var errTimer = null;
+  var hintTimer = null;
+  var activityTimer = null;
+
+  panelUrl.textContent = location.protocol + '//' + location.host + '/panel';
+  barRight.textContent = location.host;
+
+  function showError(message) {
+    errBox.textContent = message;
+    errBox.className = 'visible';
+    clearTimeout(errTimer);
+    errTimer = setTimeout(function () { errBox.className = ''; }, 8000);
+  }
+
+  function showHint(seconds) {
+    hint.className = 'overlay';
+    clearTimeout(hintTimer);
+    hintTimer = setTimeout(function () { hint.className = 'overlay hidden'; }, seconds * 1000);
+  }
+
+  function attemptPlay() {
+    var result = video.play();
+    if (result && result.catch) {
+      result.catch(function () {
+        if (attachedFor !== null) showHint(600);
+      });
+    }
+  }
+
+  function destroyPlayer() {
+    if (mseState) {
+      mseState.closed = true;
+      try { mseState.controller.abort(); } catch (e) { /* noop */ }
+      mseState = null;
+    }
+    if (hls) {
+      try { hls.destroy(); } catch (e) { /* noop */ }
+      hls = null;
+    }
+    if (playerMode === 'native' || playerMode === 'mse') {
+      try { video.pause(); } catch (e) { /* noop */ }
+      if (video.src && video.src.indexOf('blob:') === 0) {
+        try { URL.revokeObjectURL(video.src); } catch (e) { /* noop */ }
+      }
+      video.removeAttribute('src');
+      try { video.load(); } catch (e) { /* noop */ }
+    }
+    playerMode = null;
+    attachedFor = null;
+  }
+
+  function attach(startedAt, transport) {
+    destroyPlayer();
+    if (transport === 'mse') return startMse(startedAt);
+
+    var src = '/hls/index.m3u8?ts=' + Date.now();
+
+    if (window.Hls && window.Hls.isSupported()) {
+      playerMode = 'hlsjs';
+      hls = new window.Hls({
+        enableWorker: true,
+        lowLatencyMode: false,
+        liveSyncDurationCount: 1,
+        liveMaxLatencyDurationCount: 4,
+        maxBufferLength: 2,
+        maxMaxBufferLength: 4,
+        backBufferLength: 4,
+        maxLiveSyncPlaybackRate: 1.1,
+        manifestLoadingMaxRetry: 10,
+        manifestLoadingRetryDelay: 700,
+        levelLoadingMaxRetry: 10,
+        fragLoadingMaxRetry: 12
+      });
+
+      hls.on(window.Hls.Events.MANIFEST_PARSED, function () {
+        wait.className = 'overlay hidden';
+        attemptPlay();
+      });
+
+      hls.on(window.Hls.Events.ERROR, function (event, data) {
+        if (!data || !data.fatal) return;
+        if (data.type === window.Hls.ErrorTypes.NETWORK_ERROR) {
+          showError('Se cortó la señal. Reconectando…');
+          try { hls.startLoad(); } catch (e) { attach(startedAt); }
+        } else if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR) {
+          showError('Error de decodificación. Recuperando…');
+          try { hls.recoverMediaError(); } catch (e) { attach(startedAt); }
+        } else {
+          showError('No se pudo reproducir el stream.');
+          destroyPlayer();
+        }
+      });
+
+      hls.loadSource(src);
+      hls.attachMedia(video);
+      attachedFor = startedAt;
+      return;
+    }
+
+    if (video.canPlayType('application/vnd.apple.mpegurl')) {
+      playerMode = 'native';
+      video.src = src;
+      attachedFor = startedAt;
+      wait.className = 'overlay hidden';
+      attemptPlay();
+      return;
+    }
+
+    destroyPlayer();
+    wait.className = 'overlay';
+    waitTitle.textContent = 'Este navegador no puede reproducir el stream';
+    waitText.textContent = 'Abrí /diagnostico en este equipo para ver qué formatos soporta.';
+    waitFoot.textContent = 'Si el TV tiene un navegador muy viejo, probá con otro dispositivo o con una app de TV.';
+  }
+
+  function startMse(startedAt) {
+    if (!window.MediaSource) {
+      showError('Este navegador no soporta MediaSource. Usá el modo HLS en el panel.');
+      return;
+    }
+
+    var mediaSource = new MediaSource();
+    var objectUrl = URL.createObjectURL(mediaSource);
+    var state = {
+      mediaSource: mediaSource,
+      objectUrl: objectUrl,
+      sourceBuffer: null,
+      queue: [],
+      pending: new Uint8Array(0),
+      initParts: [],
+      fragment: null,
+      controller: new AbortController(),
+      closed: false
+    };
+
+    playerMode = 'mse';
+    attachedFor = startedAt;
+    mseState = state;
+    video.src = objectUrl;
+    attemptPlay();
+
+    mediaSource.addEventListener('sourceopen', function () {
+      fetch('/live/stream.mp4?ts=' + Date.now(), { cache: 'no-store', signal: state.controller.signal })
+        .then(function (response) {
+          if (!response.ok) throw new Error('HTTP ' + response.status);
+          var reader = response.body.getReader();
+          function read() {
+            reader.read().then(function (result) {
+              if (result.done) return;
+              ingestMse(state, result.value);
+              read();
+            }).catch(function (error) {
+              if (!state.closed && error.name !== 'AbortError') {
+                showError('Se cortó la señal MSE: ' + error.message);
+              }
+            });
+          }
+          read();
+        })
+        .catch(function (error) {
+          if (!state.closed && error.name !== 'AbortError') {
+            showError('No se pudo abrir el stream MSE: ' + error.message);
+          }
+        });
+    });
+  }
+
+  function readU32(bytes, offset) {
+    return ((bytes[offset] << 24) | (bytes[offset + 1] << 16) | (bytes[offset + 2] << 8) | bytes[offset + 3]) >>> 0;
+  }
+
+  function findAvcCodec(box) {
+    for (var i = 0; i + 8 < box.length; i++) {
+      if (box[i] === 0x61 && box[i + 1] === 0x76 && box[i + 2] === 0x63 && box[i + 3] === 0x43) {
+        var hex = function (value) { return ('0' + value.toString(16)).slice(-2).toUpperCase(); };
+        return 'avc1.' + hex(box[i + 5]) + hex(box[i + 6]) + hex(box[i + 7]);
+      }
+    }
+    return null;
+  }
+
+  function boxContains(box, type) {
+    for (var i = 0; i + 4 <= box.length; i++) {
+      if (box[i] === type.charCodeAt(0) && box[i + 1] === type.charCodeAt(1) &&
+          box[i + 2] === type.charCodeAt(2) && box[i + 3] === type.charCodeAt(3)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function concatBytes(parts) {
+    var total = 0;
+    for (var i = 0; i < parts.length; i++) total += parts[i].length;
+    var out = new Uint8Array(total);
+    var offset = 0;
+    for (var j = 0; j < parts.length; j++) {
+      out.set(parts[j], offset);
+      offset += parts[j].length;
+    }
+    return out;
+  }
+
+  function pumpMse(state) {
+    if (!state || state.closed || !state.sourceBuffer || state.sourceBuffer.updating || !state.queue.length) return;
+    var data = state.queue.shift();
+    try {
+      state.sourceBuffer.appendBuffer(data);
+    } catch (error) {
+      showError('Error al decodificar el video: ' + error.message);
+    }
+  }
+
+  function handleMseBox(state, type, box) {
+    if (!state.sourceBuffer) {
+      state.initParts.push(box);
+      if (type !== 'moov') return;
+      var codec = findAvcCodec(box);
+      if (!codec) return showError('No se pudo detectar el códec del stream.');
+      if (boxContains(box, 'mp4a')) codec += ',mp4a.40.2';
+      var mime = 'video/mp4; codecs="' + codec + '"';
+      if (!window.MediaSource.isTypeSupported(mime)) {
+        return showError('El navegador no soporta ' + mime + '. Probá el modo HLS en el panel.');
+      }
+      state.sourceBuffer = state.mediaSource.addSourceBuffer(mime);
+      state.sourceBuffer.addEventListener('updateend', function () { pumpMse(state); });
+      var init = concatBytes(state.initParts);
+      state.initParts = [];
+      state.queue.push(init);
+      pumpMse(state);
+      attemptPlay();
+      return;
+    }
+    if (type === 'moof') {
+      state.fragment = [box];
+    } else if (type === 'mdat' && state.fragment) {
+      state.fragment.push(box);
+      state.queue.push(concatBytes(state.fragment));
+      state.fragment = null;
+      pumpMse(state);
+    }
+  }
+
+  function ingestMse(state, chunk) {
+    if (state.closed) return;
+    var merged = new Uint8Array(state.pending.length + chunk.length);
+    merged.set(state.pending, 0);
+    merged.set(chunk, state.pending.length);
+    var offset = 0;
+    while (merged.length - offset >= 8) {
+      var size = readU32(merged, offset);
+      if (size < 8 || merged.length - offset < size) break;
+      var type = String.fromCharCode(merged[offset + 4], merged[offset + 5], merged[offset + 6], merged[offset + 7]);
+      var box = merged.subarray(offset, offset + size);
+      offset += size;
+      handleMseBox(state, type, box);
+    }
+    state.pending = merged.subarray(offset);
+  }
+
+  function keepAtLiveEdge() {
+    if (playerMode === 'mse') {
+      if (video.buffered.length) {
+        var end = video.buffered.end(video.buffered.length - 1);
+        if (isFinite(end) && video.currentTime < end - 1) {
+          try { video.currentTime = Math.max(0, end - 0.15); } catch (e) { /* noop */ }
+        }
+      }
+      if (video.paused && video.readyState >= 2) attemptPlay();
+      return;
+    }
+    var target = null;
+    if (hls && typeof hls.liveSyncPosition === 'number' && isFinite(hls.liveSyncPosition)) {
+      target = hls.liveSyncPosition;
+    } else if (video.seekable && video.seekable.length) {
+      target = video.seekable.end(video.seekable.length - 1) - 0.3;
+    }
+    if (target && video.currentTime < target - 2) {
+      try { video.currentTime = target; } catch (e) { /* noop */ }
+    }
+    if (video.paused && video.readyState >= 2) attemptPlay();
+  }
+
+  function showWaiting() {
+    wait.className = 'overlay';
+    waitTitle.innerHTML = '<span class="dot"></span>Esperando la transmisión';
+    waitText.textContent = 'Iniciá la captura desde el panel de la PC.';
+    waitFoot.textContent = 'Esta pantalla se conecta sola cuando arranca el envío.';
+  }
+
+  function pollStatus() {
+    fetch('/api/status', { cache: 'no-store' })
+      .then(function (response) { return response.json(); })
+      .then(function (status) {
+        wantsAudio = Boolean(status.config && status.config.audioDevice);
+        video.muted = !wantsAudio;
+        if (!status.running) {
+          if (attachedFor !== null) destroyPlayer();
+          showWaiting();
+          return;
+        }
+        if (attachedFor === null || attachedFor !== status.startedAt) {
+          attach(status.startedAt, status.config && status.config.transport);
+        }
+      })
+      .catch(function () {
+        if (attachedFor !== null) destroyPlayer();
+        showWaiting();
+      });
+  }
+
+  function goFullscreen() {
+    var root = document.documentElement;
+    var request = root.requestFullscreen || root.webkitRequestFullscreen || root.msRequestFullscreen;
+    if (request) {
+      try { request.call(root); } catch (e) { /* noop */ }
+    }
+    if (document.body.webkitRequestFullScreen) {
+      try { document.body.webkitRequestFullScreen(); } catch (e) { /* noop */ }
+    }
+  }
+
+  function activity() {
+    document.body.className = 'show-cursor';
+    bar.className = 'visible';
+    clearTimeout(activityTimer);
+    activityTimer = setTimeout(function () {
+      document.body.className = '';
+      bar.className = '';
+    }, 3500);
+  }
+
+  function activate() {
+    hint.className = 'overlay hidden';
+    if (wantsAudio) video.muted = false;
+    goFullscreen();
+    attemptPlay();
+    activity();
+  }
+
+  document.addEventListener('click', activate);
+  document.addEventListener('keydown', function (event) {
+    if (event.key === 'Enter' || event.key === ' ' || event.keyCode === 13 || event.keyCode === 32) {
+      activate();
+    }
+  });
+  document.addEventListener('mousemove', activity);
+
+  if (video.canPlayType('application/vnd.apple.mpegurl')) {
+    video.addEventListener('error', function () {
+      showError('Se cortó la señal. Reconectando…');
+      setTimeout(pollStatus, 1500);
+    });
+  }
+
+  video.addEventListener('playing', function () {
+    if (attachedFor !== null) wait.className = 'overlay hidden';
+  });
+
+  video.addEventListener('loadeddata', function () {
+    if (attachedFor !== null) {
+      wait.className = 'overlay hidden';
+      attemptPlay();
+    }
+  });
+
+  video.addEventListener('canplay', function () {
+    if (attachedFor !== null) {
+      wait.className = 'overlay hidden';
+      attemptPlay();
+    }
+  });
+
+  pollStatus();
+  setInterval(pollStatus, 3000);
+  setInterval(keepAtLiveEdge, 1000);
+})();
+</script>
+</body>
+</html>

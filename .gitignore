@@ -1,0 +1,5 @@
+stream/
+certs/
+node_modules/
+bin/ffmpeg.exe
+*.log
