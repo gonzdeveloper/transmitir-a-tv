@@ -158,6 +158,7 @@
               <option value="1080" selected>1080p</option>
               <option value="1440">1440p</option>
             </select>
+            <div class="muted small" style="margin-top:6px">El TV decodifica bien hasta 1080p. 1440p suele trabar y sumar latencia.</div>
           </div>
           <div class="field">
             <label for="selFps">Cuadros por segundo</label>
@@ -177,6 +178,7 @@
             <option value="12000">12 Mbps — máxima nitidez</option>
             <option value="18000">18 Mbps — red cableada</option>
           </select>
+          <div class="muted small" style="margin-top:6px">Arriba de 8 Mbps el WiFi puede no dar abasto: el TV acumula buffer y la latencia crece.</div>
         </div>
         <div class="field">
           <label for="selTransport">Modo de envío</label>
@@ -184,7 +186,7 @@
             <option value="hls">HLS (compatible, 1-2 s)</option>
             <option value="mse">MSE (baja latencia, ~0,4 s)</option>
           </select>
-          <div class="muted small" style="margin-top:6px">MSE necesita navegador con MediaSource (TV de 2018 en adelante). Sin eso, volver a HLS. Con audio, MSE también funciona (más CPU).</div>
+          <div class="muted small" style="margin-top:6px">MSE baja la latencia. Los equipos sin MSE (iPhone, algunos TV) reciben HLS automático con un segundo encoder, sin cambiar el modo. Con audio también funciona.</div>
         </div>
         <div class="field">
           <label for="selLatency">Latencia (solo HLS)</label>
@@ -214,6 +216,7 @@
             </select>
           </div>
         </div>
+        <button type="button" id="btnRecommend" class="primary" style="width:100%;margin-bottom:10px">Iniciar con perfil recomendado (720p30, MSE, sin audio)</button>
         <div class="muted small">Cambiar valores con la transmisión activa requiere pulsar <strong>Aplicar ajustes</strong>.</div>
       </section>
 
@@ -481,6 +484,18 @@
   btnStop.addEventListener('click', function () { run('/api/stop'); });
   btnApply.addEventListener('click', function () { run('/api/start', currentConfig()); });
   el('btnDevices').addEventListener('click', loadDevices);
+
+  el('btnRecommend').addEventListener('click', function () {
+    el('selHeight').value = '720';
+    el('selFps').value = '30';
+    el('selBitrate').value = '5000';
+    el('selTransport').value = 'mse';
+    el('selLatency').value = '1';
+    el('selAudio').value = '';
+    el('inpAutoStop').value = '10';
+    el('chkMouse').value = '1';
+    run('/api/start', currentConfig());
+  });
 
   [el('selHeight'), el('selFps'), el('selBitrate'), el('selTransport'), el('selLatency'), el('selAudio'), el('inpAutoStop'), el('chkMouse')].forEach(function (control) {
     control.addEventListener('change', function () {

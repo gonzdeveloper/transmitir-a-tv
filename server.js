@@ -72,9 +72,11 @@ const state = {
   pendingStart: null,
   mseHeader: null,
   mseClients: new Set(),
+  sidecar: { proc: null, pending: null, lastHit: 0 },
 };
 
 const logLines = [];
+const hlsSeen = new Map();
 
 function log(message) {
   const line = `[${new Date().toLocaleTimeString('es-UY', { hour12: false })}] ${message}`;
@@ -295,6 +297,50 @@ function broadcastMse(chunk) {
   }
 }
 
+/*
+ * En modo MSE, los equipos sin MediaSource (iPhone, algunos TV) piden HLS.
+ * Se enciende un segundo ffmpeg que escribe los segmentos, sin tocar el stream
+ * MSE que ya usa el TV.
+ */
+function startHlsSidecar() {
+  if (state.config.transport !== 'mse' || !state.ffmpeg) return Promise.resolve(false);
+  if (state.sidecar.proc) return Promise.resolve(true);
+  if (state.sidecar.pending) return state.sidecar.pending;
+
+  state.sidecar.pending = (async () => {
+    const proc = spawn(state.ffmpeg, buildArgs(state.config), {
+      windowsHide: true,
+      stdio: ['ignore', 'ignore', 'pipe'],
+    });
+    state.sidecar.proc = proc;
+    state.sidecar.lastHit = Date.now();
+    attachProcessHandlers(proc);
+    proc.on('exit', () => {
+      if (state.sidecar.proc === proc) state.sidecar.proc = null;
+    });
+
+    const ready = await waitForPlaylist(15000);
+    if (!ready) {
+      try { proc.kill(); } catch { /* ya terminó */ }
+      state.sidecar.proc = null;
+      return false;
+    }
+    log('HLS auxiliar activo para equipos sin MSE');
+    return true;
+  })();
+
+  return state.sidecar.pending.finally(() => { state.sidecar.pending = null; });
+}
+
+function stopHlsSidecar() {
+  const proc = state.sidecar.proc;
+  state.sidecar.proc = null;
+  state.sidecar.pending = null;
+  if (!proc) return;
+  try { proc.kill(); } catch { /* ya terminó */ }
+  log('HLS auxiliar detenido');
+}
+
 function waitForMseHeader(timeoutMs) {
   const deadline = Date.now() + timeoutMs;
   return new Promise((resolve) => {
@@ -410,6 +456,8 @@ function stopStream({ silent = false } = {}) {
     state.segmentsPerSec = null;
     state.mseHeader = null;
 
+    stopHlsSidecar();
+
     for (const client of state.mseClients) {
       try { client.end(); } catch { /* ya cerrado */ }
     }
@@ -508,6 +556,7 @@ function currentStatus() {
     config,
     transport: config.transport,
     mseClients: state.mseClients.size,
+    hlsSidecar: Boolean(state.sidecar.proc),
     error: state.error,
     ffmpeg: { path: state.ffmpeg, version: state.ffmpegVersion },
     urls: localUrls(),
@@ -732,7 +781,19 @@ async function handleRequest(req, res) {
         const target = safeJoin(STREAM_DIR, name);
         if (!target || !/\.(m3u8|ts)$/i.test(target)) return sendText(res, 404, 'No encontrado');
         state.lastClientHit = Date.now();
-        if (name === 'index.m3u8') return servePlaylist(res);
+        if (state.config.transport === 'mse') {
+          state.sidecar.lastHit = Date.now();
+          if (!state.sidecar.proc) startHlsSidecar().catch(() => {});
+        }
+        if (name === 'index.m3u8') {
+          const ip = req.socket.remoteAddress || '';
+          const now = Date.now();
+          if (!hlsSeen.has(ip) || now - hlsSeen.get(ip) > 60000) {
+            hlsSeen.set(ip, now);
+            log('HLS desde ' + ip + ': ' + String(req.headers['user-agent'] || 'sin UA').slice(0, 160));
+          }
+          return servePlaylist(res);
+        }
         return serveFile(res, target);
       }
 
@@ -750,7 +811,7 @@ async function handleRequest(req, res) {
         res.write(state.mseHeader);
         state.mseClients.add(res);
         state.lastClientHit = Date.now();
-        log('Cliente MSE conectado (' + state.mseClients.size + ')');
+        log('Cliente MSE conectado (' + state.mseClients.size + '): ' + String(req.headers['user-agent'] || 'sin UA').slice(0, 160));
         res.on('error', () => state.mseClients.delete(res));
         req.on('close', () => {
           state.mseClients.delete(res);
@@ -785,6 +846,11 @@ async function handleRequest(req, res) {
     }
 
     if (req.method === 'POST') {
+      if (pathname === '/api/hls') {
+        const ok = await startHlsSidecar();
+        return sendJson(res, ok ? 200 : 503, { ok, ready: playlistReady() });
+      }
+
       if (pathname === '/api/start') {
         const body = await readJsonBody(req);
         const config = sanitizeConfig(body);
@@ -847,6 +913,9 @@ function janitor() {
 }
 
 function idleWatchdog() {
+  if (state.sidecar.proc && state.sidecar.lastHit && Date.now() - state.sidecar.lastHit > 60000) {
+    stopHlsSidecar();
+  }
   if (!state.proc) return;
   if (state.mseClients.size > 0) return;
   const minutes = state.config.autoStopMinutes;

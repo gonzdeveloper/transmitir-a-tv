@@ -23,7 +23,9 @@ No hay dependencias de npm: alcanza con Node.js y ffmpeg (ver Requisitos).
 2. Lo codifica en H.264 con `libx264` en modo baja latencia.
 3. Lo publica de dos maneras posibles:
    - **MSE** (modo baja latencia): fragmentos MP4 de 0,25 s por HTTP, el navegador los
-     alimenta con `MediaSource`. Es el modo recomendado para ver con poco retraso.
+     alimenta con `MediaSource`. Es el modo recomendado para ver con poco retraso. Si
+     un equipo no tiene MSE (iPhone, algunos TV), el servidor levanta un HLS auxiliar
+     automáticamente para ese cliente.
    - **HLS**: segmentos de 0,5 s o 1 s. Más compatible con navegadores de TV viejos.
 4. `server.js` sirve el reproductor, el stream y la API en el puerto `8099`
    (HTTP y HTTPS a la vez, con certificado autofirmado; si el puerto está ocupado

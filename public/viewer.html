@@ -196,7 +196,10 @@
 
   function attach(startedAt, transport) {
     destroyPlayer();
-    if (transport === 'mse') return startMse(startedAt);
+    if (transport === 'mse') {
+      if (window.MediaSource) return startMse(startedAt);
+      return attachNativeFallback(startedAt);
+    }
 
     var src = '/hls/index.m3u8?ts=' + Date.now();
 
@@ -254,13 +257,47 @@
     destroyPlayer();
     wait.className = 'overlay';
     waitTitle.textContent = 'Este navegador no puede reproducir el stream';
-    waitText.textContent = 'Abrí /diagnostico en este equipo para ver qué formatos soporta.';
+    waitText.textContent = 'Abrí /diagnostico en este equipo para ver qué formatos soporta. Si es iPhone, el modo tiene que ser HLS.';
     waitFoot.textContent = 'Si el TV tiene un navegador muy viejo, probá con otro dispositivo o con una app de TV.';
+  }
+
+  function attachNativeFallback(startedAt) {
+    if (!video.canPlayType('application/vnd.apple.mpegurl')) {
+      wait.className = 'overlay';
+      waitTitle.textContent = 'Este navegador no puede reproducir el stream';
+      waitText.textContent = 'No tiene MediaSource ni HLS nativo. Mirá /diagnostico para ver los formatos.';
+      waitFoot.textContent = 'En iPhone usá Safari; en Android, Chrome.';
+      return;
+    }
+
+    wait.className = 'overlay';
+    waitTitle.innerHTML = '<span class="dot"></span>Preparando HLS';
+    waitText.textContent = 'Este navegador no tiene MSE; se activa HLS en el servidor.';
+    waitFoot.textContent = 'La primera vez tarda unos segundos.';
+
+    fetch('/api/hls', { method: 'POST' })
+      .then(function (response) {
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+      })
+      .then(function () {
+        destroyPlayer();
+        playerMode = 'native';
+        attachedFor = startedAt;
+        video.src = '/hls/index.m3u8?ts=' + Date.now();
+        attemptPlay();
+      })
+      .catch(function (error) {
+        showError('No se pudo activar HLS: ' + error.message);
+      });
   }
 
   function startMse(startedAt) {
     if (!window.MediaSource) {
-      showError('Este navegador no soporta MediaSource. Usá el modo HLS en el panel.');
+      wait.className = 'overlay';
+      waitTitle.textContent = 'Este navegador no soporta MSE';
+      waitText.textContent = 'Pasa en iPhone/Safari y en algunos TV. Abrí el panel en la PC y cambiá Modo de envío a HLS.';
+      waitFoot.textContent = 'En el celular, Android con Chrome sí soporta MSE.';
+      showError('Sin MediaSource: cambiá Modo de envío a HLS en el panel.');
       return;
     }
 
